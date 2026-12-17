@@ -1,0 +1,43 @@
+﻿SauvegardeBD 1.0.0 - sauvegardes planifiées MySQL, MariaDB, PostgreSQL, SQL Server
+=================================================================================
+
+INSTALLER
+1. Décompressez tout le fichier zip dans un dossier (clic droit > Extraire tout).
+2. Double-cliquez sur installer.bat.
+3. Ouvrez SauvegardeBD depuis le menu Démarrer.
+
+SauvegardeBD s'installe pour vous seul, sans droits administrateur, dans
+%LOCALAPPDATA%\Programs\SauvegardeBD. Python n'est pas nécessaire.
+
+Si Windows affiche « Windows a protégé votre ordinateur » : cliquez sur
+« Informations complémentaires » puis « Exécuter quand même ». Ce message
+apparaît pour tout programme qui n'est pas signé par un éditeur payant.
+
+IL FAUT AUSSI LES OUTILS DE CHAQUE BASE (sur cet ordinateur)
+- MySQL / MariaDB : mysqldump (déjà là avec MySQL, MariaDB, XAMPP, WAMP, Laragon).
+  Pour sauvegarder de MySQL 5.5 à 9, mysqldump 8.4 convient à tous.
+- PostgreSQL : pg_dump, de la même version que le serveur ou plus récent
+  (installé avec PostgreSQL, dans C:\Program Files\PostgreSQL\<version>\bin).
+- SQL Server : sqlcmd. SQL Server écrit lui-même le fichier : choisissez un
+  dossier du serveur où son compte de service peut écrire.
+SauvegardeBD trouve ces outils tout seul ; sinon, indiquez leur chemin.
+
+UTILISER
+1. Nouvelle tâche : type de base, serveur, utilisateur, mot de passe.
+2. « Tester la connexion » : affiche la version du serveur et les bases.
+3. Onglet « Bases et fichiers » : quelles bases, quel dossier.
+4. Onglet « Planification » : quand, combien de sauvegardes garder.
+5. Enregistrer, puis « Planifier dans Windows ».
+Windows lance alors la sauvegarde à l'heure prévue, même fenêtre fermée.
+« Sauvegarder maintenant » la lance tout de suite.
+
+EN LIGNE DE COMMANDE
+  sauvegarde-bd --help
+  sauvegarde-bd executer "Ma tâche"
+  sauvegarde-bd journal
+
+DÉSINSTALLER
+Paramètres > Applications > SauvegardeBD > Désinstaller.
+Les fichiers de sauvegarde ne sont jamais supprimés.
+
+Code source, aide et licence MIT : https://github.com/jnandritsilavo/sauvegarde-bd

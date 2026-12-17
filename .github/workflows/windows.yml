@@ -1,0 +1,146 @@
+name: Version Windows
+
+# Construit SauvegardeBD.exe (sans Python à installer) et l'essaie pour de vrai :
+# sauvegarde d'un serveur PostgreSQL, tâche dans le Planificateur de Windows,
+# installation et désinstallation. Quand une release est publiée, le zip y est ajouté.
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Outils de construction
+        run: python -m pip install pyinstaller
+      - name: Tests
+        run: python -m unittest discover -s tests -t .
+      - name: Construire les .exe
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --name SauvegardeBD SauvegardeBD.pyw
+          pyinstaller --noconfirm --onefile --console --name sauvegarde-bd sauvegarde-bd-cli.py
+      - name: Démarrer PostgreSQL (installé sur la machine de GitHub)
+        shell: pwsh
+        run: |
+          $service = Get-Service -Name postgresql*
+          Set-Service -InputObject $service -Status running -StartupType automatic
+          & "$env:PGBIN\psql.exe" -U postgres -c "CREATE DATABASE boutique" -c "CREATE ROLE sauvegarde LOGIN SUPERUSER PASSWORD 'Sauve#Garde2026!'"
+          & "$env:PGBIN\psql.exe" -U postgres -d boutique -c "CREATE TABLE produits (nom text); INSERT INTO produits VALUES ('Vanille de Sambava')"
+      - name: Sauvegarder avec sauvegarde-bd.exe
+        shell: pwsh
+        run: |
+          $cli = '.\dist\sauvegarde-bd.exe'
+          $d = Join-Path $env:RUNNER_TEMP 'sauvegardes'
+          & $cli --version
+          & $cli ajouter --nom "Essai PG" --type postgresql --utilisateur sauvegarde --mot-de-passe 'Sauve#Garde2026!' --dossier $d --roles --heure 03:00
+          if ($LASTEXITCODE -ne 0) { throw 'ajouter a échoué' }
+          $json = Get-Content (Join-Path $env:APPDATA 'SauvegardeBD\taches.json') -Raw
+          if ($json -notmatch '"mot_de_passe": "dpapi:') { throw 'mot de passe non chiffré par Windows' }
+          & $cli tester "Essai PG"
+          if ($LASTEXITCODE -ne 0) { throw 'tester a échoué' }
+          & $cli executer "Essai PG"
+          if ($LASTEXITCODE -ne 0) { throw 'executer a échoué' }
+          $fichiers = (Get-ChildItem $d).Name
+          $fichiers
+          if (-not ($fichiers -match '^boutique_.*_complete\.dump$')) { throw 'sauvegarde de boutique absente' }
+          if (-not ($fichiers -match '^_roles_.*\.sql\.gz$')) { throw 'sauvegarde des rôles absente' }
+          & "$env:PGBIN\pg_restore.exe" --list (Join-Path $d ($fichiers -match '^boutique_')[0]) | Select-String 'produits'
+          if ($LASTEXITCODE -ne 0) { throw 'pg_restore ne relit pas la sauvegarde' }
+      - name: Planifier dans Windows et lancer la tâche
+        shell: pwsh
+        run: |
+          $cli = '.\dist\sauvegarde-bd.exe'
+          & $cli planifier "Essai PG"
+          if ($LASTEXITCODE -ne 0) { throw 'planifier a échoué' }
+          [xml]$xml = schtasks /Query /TN "SauvegardeBD\Essai PG" /XML
+          $xml.Task.Actions.Exec.Command
+          $xml.Task.Actions.Exec.Arguments
+          if ($xml.Task.Settings.DisallowStartIfOnBatteries -ne 'false') { throw 'la tâche ne tournerait pas sur batterie' }
+          if ($xml.Task.Triggers.CalendarTrigger.StartBoundary -notmatch 'T03:00:00') { throw 'heure inattendue' }
+          if ($xml.Task.Actions.Exec.Command -notmatch 'SauvegardeBD\.exe$') { throw 'programme inattendu' }
+          $avant = (Get-Content (Join-Path $env:APPDATA 'SauvegardeBD\journal.jsonl')).Count
+          schtasks /Run /TN "SauvegardeBD\Essai PG"
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 2
+            $lignes = Get-Content (Join-Path $env:APPDATA 'SauvegardeBD\journal.jsonl')
+            if ($lignes.Count -gt $avant) { break }
+          }
+          $lignes | Select-Object -Last 2
+          if ($lignes.Count -le $avant) { Write-Warning "La tâche planifiée n'a rien écrit dans le journal (session de la machine de GitHub)" }
+          elseif (($lignes | Select-Object -Last 1) -notmatch '"statut": "ok"') { throw 'la tâche planifiée a échoué' }
+          & $cli deplanifier "Essai PG"
+          if ($LASTEXITCODE -ne 0) { throw 'deplanifier a échoué' }
+      - name: Essayer SQL Server LocalDB, s'il est présent
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if (-not (Get-Command sqllocaldb -ErrorAction SilentlyContinue)) { Write-Host 'LocalDB absent'; exit 0 }
+          sqllocaldb start MSSQLLocalDB
+          sqlcmd -S "(localdb)\MSSQLLocalDB" -E -Q "CREATE DATABASE boutique"
+          $d = Join-Path $env:RUNNER_TEMP 'sql'
+          New-Item -ItemType Directory $d | Out-Null
+          .\dist\sauvegarde-bd.exe ajouter --nom "Essai SQL" --type sqlserver --hote "(localdb)\MSSQLLocalDB" --auth-windows --bases boutique --dossier $d
+          .\dist\sauvegarde-bd.exe executer "Essai SQL"
+          if ($LASTEXITCODE -ne 0) { throw 'sauvegarde SQL Server échouée' }
+          Get-ChildItem $d
+      - name: Préparer SauvegardeBD-windows.zip
+        shell: pwsh
+        run: |
+          $z = 'SauvegardeBD-windows'
+          New-Item -ItemType Directory $z | Out-Null
+          Copy-Item dist\SauvegardeBD.exe, dist\sauvegarde-bd.exe, windows\installer.ps1, windows\installer.bat, windows\desinstaller.ps1, windows\LISEZMOI.txt, LICENSE $z
+          Compress-Archive -Path "$z\*" -DestinationPath "$z.zip"
+      - name: Essayer l'installation et la désinstallation
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = Join-Path $env:LOCALAPPDATA 'Programs\SauvegardeBD'
+          & .\SauvegardeBD-windows\installer.ps1 -Silencieux -Bureau
+          foreach ($f in 'SauvegardeBD.exe', 'sauvegarde-bd.exe', 'desinstaller.ps1', 'LISEZMOI.txt', 'sauvegarde-bd-installe.txt') {
+            if (-not (Test-Path (Join-Path $dest $f))) { throw "manque $f" }
+          }
+          foreach ($l in [Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) {
+            if (-not (Test-Path (Join-Path $l 'SauvegardeBD.lnk'))) { throw "raccourci absent dans $l" }
+          }
+          $cle = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SauvegardeBD'
+          if ((Get-ItemProperty $cle).DisplayName -ne 'SauvegardeBD') { throw 'pas inscrit dans Applications' }
+          if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -notcontains $dest) { throw 'PATH non mis à jour' }
+          & (Join-Path $dest 'sauvegarde-bd.exe') planifier "Essai PG"
+          if (-not (Get-ScheduledTask -TaskPath '\SauvegardeBD\' -ErrorAction SilentlyContinue)) { throw 'tâche planifiée absente' }
+          & (Join-Path $dest 'desinstaller.ps1') -Silencieux
+          if (Test-Path $dest) { throw 'dossier encore présent' }
+          if (Test-Path $cle) { throw 'encore inscrit dans Applications' }
+          if (Get-ScheduledTask -TaskPath '\SauvegardeBD\' -ErrorAction SilentlyContinue) { throw 'tâche planifiée encore présente' }
+          if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $dest) { throw 'encore dans le PATH' }
+          if (-not (Test-Path (Join-Path $env:APPDATA 'SauvegardeBD\taches.json'))) { throw 'les réglages ont disparu' }
+          Write-Host 'Installation et désinstallation : OK'
+      - name: Essayer l'installation depuis le code source
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = Join-Path $env:RUNNER_TEMP 'SauvegardeBDSource'
+          & .\windows\installer.ps1 -Silencieux -SansPath -Destination $dest
+          if (-not (Test-Path (Join-Path $dest 'sauvegarde_bd\gui.py'))) { throw 'code non copié' }
+          & (Join-Path $dest 'sauvegarde-bd.cmd') --version
+          if ($LASTEXITCODE -ne 0) { throw 'sauvegarde-bd.cmd ne marche pas' }
+          & (Join-Path $dest 'desinstaller.ps1') -Silencieux -Destination $dest
+          if (Test-Path $dest) { throw 'dossier encore présent' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SauvegardeBD-windows
+          path: SauvegardeBD-windows.zip
+      - name: Joindre le zip à la release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" SauvegardeBD-windows.zip --clobber

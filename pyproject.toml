@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sauvegarde-bd"
+version = "1.0.0"
+description = "Planifier les sauvegardes de bases MySQL, MariaDB, PostgreSQL et SQL Server, des anciennes versions aux plus récentes."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "jnandritsilavo" }]
+requires-python = ">=3.9"
+keywords = ["sauvegarde", "backup", "mysql", "mariadb", "postgresql", "sql server", "planification", "windows"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: OS Independent",
+    "Environment :: Win32 (MS Windows)",
+    "Natural Language :: French",
+    "Topic :: Database",
+    "Topic :: System :: Archiving :: Backup",
+]
+
+[project.scripts]
+sauvegarde-bd = "sauvegarde_bd.cli:main"
+
+[project.gui-scripts]
+SauvegardeBD = "sauvegarde_bd.gui:main"
+
+[project.urls]
+Source = "https://github.com/jnandritsilavo/sauvegarde-bd"
+
+[tool.setuptools]
+packages = ["sauvegarde_bd"]

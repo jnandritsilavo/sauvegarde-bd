@@ -1,0 +1,27 @@
+name: Vrais serveurs
+
+# Sauvegarde puis restaure de vrais serveurs dans Docker :
+# MySQL 5.5 à 9, MariaDB 5.5 à 11.8, PostgreSQL 9.1 à 18, SQL Server 2017 à 2025.
+# Long (beaucoup d'images à télécharger) : lancé à la main depuis l'onglet Actions.
+on:
+  workflow_dispatch:
+
+jobs:
+  serveurs:
+    strategy:
+      fail-fast: false
+      matrix:
+        famille: [mysql, postgresql, sqlserver]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Essais
+        env:
+          SBD_ESSAI_DOSSIER: /tmp/sbd-essai
+        run: |
+          mkdir -p /tmp/sbd-essai && chmod 777 /tmp/sbd-essai
+          python tests/integration/essai_serveurs.py ${{ matrix.famille }} | tee resultats.txt
+          grep '^|' resultats.txt >> "$GITHUB_STEP_SUMMARY"
