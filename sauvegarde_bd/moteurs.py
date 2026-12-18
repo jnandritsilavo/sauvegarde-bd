@@ -8,6 +8,7 @@ import gzip
 import ntpath
 import os
 import posixpath
+import shutil
 import tempfile
 from dataclasses import dataclass, field
 
@@ -18,6 +19,17 @@ from .outils import (DOSSIERS_MYSQL, DOSSIERS_POSTGRESQL, DOSSIERS_SQLSERVER, Er
 
 DELAI_CONNEXION = 60  # secondes, pour les petites requêtes (version, liste des bases)
 SANS_TLS = "SSL is required, but the server does not support it"
+
+
+def outil_indique(chemin: str) -> str:
+    """Chemin de l'outil indiqué dans la tâche, s'il existe (un nom seul est cherché dans le PATH)."""
+    if os.path.isfile(chemin):
+        return chemin
+    if not os.path.dirname(chemin):
+        trouve = shutil.which(chemin)
+        if trouve:
+            return trouve
+    raise ErreurSauvegarde(f"outil introuvable : {chemin}. Vérifiez le chemin indiqué dans la tâche.")
 
 
 @dataclass
@@ -166,7 +178,7 @@ class MySQL(Moteur):
 
     def _candidats(self):
         if self.c.outil:
-            return [self.c.outil]
+            return [outil_indique(self.c.outil)]
         trouves = trouver(["mysqldump", "mariadb-dump"], DOSSIERS_MYSQL)
         if not trouves:
             raise ErreurSauvegarde("mysqldump introuvable. Installez les outils clients de MySQL (8.4 de préférence) "
@@ -262,7 +274,7 @@ class PostgreSQL(Moteur):
         return ["-h", self.c.hote, "-p", str(self.c.port_effectif()), "-U", self.c.utilisateur]
 
     def _outils(self):
-        candidats = [self.c.outil] if self.c.outil else trouver(["pg_dump"], DOSSIERS_POSTGRESQL)
+        candidats = [outil_indique(self.c.outil)] if self.c.outil else trouver(["pg_dump"], DOSSIERS_POSTGRESQL)
         if not candidats:
             raise ErreurSauvegarde("pg_dump introuvable. Installez PostgreSQL (ou seulement ses outils clients) "
                                    "ou indiquez le chemin de pg_dump.exe dans la tâche.")
@@ -391,7 +403,7 @@ class SQLServer(Moteur):
 
     def _trouver_outil(self):
         if self.c.outil:
-            return self.c.outil
+            return outil_indique(self.c.outil)
         trouves = trouver(["sqlcmd"], DOSSIERS_SQLSERVER) or trouver(["osql"], DOSSIERS_SQLSERVER)
         if not trouves:
             raise ErreurSauvegarde("sqlcmd introuvable. Installez « sqlcmd » (outils en ligne de commande de "
